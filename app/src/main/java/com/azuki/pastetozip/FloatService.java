@@ -1,5 +1,5 @@
 package com.azuki.pastetozip;
-import android.app.*;import android.os.*;import android.content.*;import android.graphics.Color;import android.graphics.PixelFormat;import android.graphics.drawable.GradientDrawable;import android.view.*;import android.widget.*;import java.io.*;import java.util.zip.*;
+import android.app.*;import android.os.*;import android.content.*;import android.graphics.Color;import android.graphics.PixelFormat;import android.graphics.drawable.GradientDrawable;import android.net.Uri;import android.view.*;import android.widget.*;import androidx.core.content.FileProvider;import java.io.*;import java.util.zip.*;
 public class FloatService extends Service {
  WindowManager wm;View panel;EditText editor;int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
  GradientDrawable shape(int c,int r){GradientDrawable d=new GradientDrawable();d.setColor(c);d.setCornerRadius(dp(r));return d;}
@@ -17,6 +17,8 @@ public class FloatService extends Service {
  int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;WindowManager.LayoutParams p=new WindowManager.LayoutParams(-1,dp(315),type,WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=dp(65);wm.addView(box,p);panel=box;
  head.setOnTouchListener(new View.OnTouchListener(){float x,y;public boolean onTouch(View v,MotionEvent e){if(e.getAction()==0){x=e.getRawX();y=e.getRawY();return true;}if(e.getAction()==2){p.x+=(int)(e.getRawX()-x);p.y+=(int)(e.getRawY()-y);x=e.getRawX();y=e.getRawY();wm.updateViewLayout(box,p);return true;}return true;}});
  }
- void makeZip(){try{ByteArrayOutputStream m=new ByteArrayOutputStream();ZipOutputStream z=new ZipOutputStream(m);z.putNextEntry(new ZipEntry("paste.txt"));z.write(editor.getText().toString().getBytes("UTF-8"));z.closeEntry();z.close();File f=new File(getCacheDir(),"floating-paste.zip");try(FileOutputStream o=new FileOutputStream(f)){o.write(m.toByteArray());}Intent i=new Intent(this,MainActivity.class);i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);i.putExtra("open_zip",f.getAbsolutePath());startActivity(i);}catch(Exception ignored){}}
+ void makeZip(){try{ByteArrayOutputStream m=new ByteArrayOutputStream();ZipOutputStream z=new ZipOutputStream(m);z.putNextEntry(new ZipEntry("paste.txt"));z.write(editor.getText().toString().getBytes("UTF-8"));z.closeEntry();z.close();File f=new File(getCacheDir(),"floating-paste.zip");try(FileOutputStream o=new FileOutputStream(f)){o.write(m.toByteArray());}
+ Uri uri=FileProvider.getUriForFile(this,getPackageName()+".provider",f);Intent view=new Intent(Intent.ACTION_VIEW);view.setDataAndType(uri,"application/zip");view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);Intent chooser=Intent.createChooser(view,"Choose an app to open ZIP");chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);startActivity(chooser);
+ }catch(Exception e){Toast.makeText(this,"Could not create/open ZIP",Toast.LENGTH_SHORT).show();}}
  public void onDestroy(){if(panel!=null){wm.removeView(panel);panel=null;}super.onDestroy();}public IBinder onBind(Intent i){return null;}
 }
