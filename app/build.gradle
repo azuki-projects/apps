@@ -1,16 +1,3 @@
-plugins {
-    id "com.android.application"
-}
-
-android {
-    namespace "com.azuki.groqchat"
-    compileSdk 35
-
-    defaultConfig {
-        applicationId "com.azuki.groqchat"
-        minSdk 23
-        targetSdk 28
-        versionCode 1
-        versionName "1.0"
-    }
-}
+plugins { id "com.android.application" }
+android { namespace "com.azuki.pastetozip"; compileSdk 35; defaultConfig { applicationId "com.azuki.pastetozip"; minSdk 23; targetSdk 28; versionCode 1; versionName "1.0" } }
+dependencies { implementation "androidx.core:core:1.15.0" }
