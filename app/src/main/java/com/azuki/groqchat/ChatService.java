@@ -33,7 +33,7 @@ public class ChatService extends Service {
                 : new Notification.Builder(this);
 
         Notification notification = builder
-                .setContentTitle("Groq Float is running")
+                .setContentTitle("Azuki Float is running")
                 .setContentText("AI chat and keyboard switcher are active")
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
                 .setOngoing(true)
@@ -46,7 +46,7 @@ public class ChatService extends Service {
             PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
             wakeLock = pm.newWakeLock(
                     PowerManager.PARTIAL_WAKE_LOCK,
-                    "GroqFloat:ChatWakeLock"
+                    "AzukiFloat:ChatWakeLock"
             );
             wakeLock.setReferenceCounted(false);
             wakeLock.acquire();
