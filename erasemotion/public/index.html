@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101114">
+  <meta name="description" content="A simple browser video editor for masking, blur, pixelation and text overlays.">
+  <title>EraseMotion — Video Editor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"><span class="brand-mark">E</span><span>EraseMotion</span></a>
+    <div class="top-actions">
+      <span class="save-state" id="statusText">Ready</span>
+      <button class="button primary" id="exportBtn" disabled>Export MP4</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <div class="side-heading">PROJECT</div>
+      <label class="upload-card" for="videoInput">
+        <span class="upload-icon">＋</span>
+        <strong>Upload video</strong>
+        <small>MP4, MOV, WebM · up to 500 MB</small>
+      </label>
+      <input id="videoInput" type="file" accept="video/*" hidden>
+
+      <div class="side-heading tools-heading">EDIT TOOLS</div>
+      <div class="tool-grid">
+        <button class="tool active" data-tool="blur"><span>◉</span><small>Blur</small></button>
+        <button class="tool" data-tool="pixelate"><span>▦</span><small>Pixelate</small></button>
+        <button class="tool" data-tool="cover"><span>■</span><small>Cover</small></button>
+        <button class="tool" data-tool="text"><span>T</span><small>Text</small></button>
+      </div>
+
+      <section class="settings" id="toolSettings">
+        <div class="setting-title">BRUSH SETTINGS</div>
+        <label class="field-label" for="brushSize">Brush size <output id="brushValue">36</output></label>
+        <input id="brushSize" type="range" min="8" max="180" value="36">
+        <label class="field-label" for="strength">Effect strength <output id="strengthValue">18</output></label>
+        <input id="strength" type="range" min="4" max="40" value="18">
+        <label class="field-label" for="coverColor">Cover color</label>
+        <input id="coverColor" class="color-input" type="color" value="#111318">
+        <p class="hint">Draw directly on the video to apply the selected effect. Use Undo to remove the last stroke.</p>
+        <button class="button secondary full" id="undoBtn" disabled>↶ Undo last edit</button>
+        <button class="button ghost full" id="clearBtn" disabled>Clear all edits</button>
+      </section>
+
+      <section class="settings text-settings hidden" id="textSettings">
+        <div class="setting-title">TEXT LAYER</div>
+        <label class="field-label" for="textContent">Text</label>
+        <textarea id="textContent" rows="2" placeholder="Type your text...">Your text</textarea>
+        <label class="field-label" for="fontFamily">Font</label>
+        <select id="fontFamily">
+          <option value="Arial">Arial</option>
+          <option value="Georgia">Georgia</option>
+          <option value="Impact">Impact</option>
+          <option value="Verdana">Verdana</option>
+          <option value="monospace">Monospace</option>
+        </select>
+        <label class="field-label" for="fontSize">Font size <output id="fontValue">48</output></label>
+        <input id="fontSize" type="range" min="14" max="120" value="48">
+        <label class="field-label" for="textColor">Text color</label>
+        <input id="textColor" class="color-input" type="color" value="#ffffff">
+        <label class="field-label" for="textBg">Background color</label>
+        <div class="inline-control"><input id="textBgEnabled" type="checkbox"><input id="textBg" class="color-input" type="color" value="#111318"></div>
+        <label class="field-label" for="textOutline">Outline</label>
+        <input id="textOutline" type="range" min="0" max="8" value="2">
+        <div class="two-fields">
+          <div><label class="field-label" for="textStart">Start (sec)</label><input id="textStart" type="number" min="0" step="0.1" value="0"></div>
+          <div><label class="field-label" for="textEnd">End (sec)</label><input id="textEnd" type="number" min="0" step="0.1" value="9999"></div>
+        </div>
+        <div class="text-actions">
+          <button class="button primary full" id="addTextBtn">＋ Add text layer</button>
+          <button class="button secondary full" id="removeTextBtn" disabled>Remove selected text</button>
+        </div>
+        <div id="textLayers" class="layer-list"></div>
+        <p class="hint">Choose a text layer, then tap the video to position it. Text timing uses seconds.</p>
+      </section>
+    </aside>
+
+    <section class="editor">
+      <div class="preview-top">
+        <div><strong id="fileName">No video loaded</strong><small id="videoInfo">Upload a video to start editing</small></div>
+        <span class="preview-tag">PREVIEW</span>
+      </div>
+      <div class="preview-stage" id="previewStage">
+        <div class="empty-state" id="emptyState"><div class="empty-play">▶</div><strong>Your video preview</strong><span>Upload a video to begin</span></div>
+        <video id="sourceVideo" playsinline></video>
+        <canvas id="previewCanvas"></canvas>
+      </div>
+      <div class="playback">
+        <button id="playBtn" class="play-button" disabled>▶</button>
+        <span class="timecode" id="currentTime">00:00</span>
+        <input id="seekBar" type="range" min="0" max="1000" value="0" disabled>
+        <span class="timecode" id="duration">00:00</span>
+      </div>
+      <div class="timeline-panel">
+        <div class="timeline-title"><strong>Timeline</strong><span id="timelineHint">Video and overlay layers</span></div>
+        <div class="timeline-track"><span class="track-label">VIDEO</span><div class="track-body" id="videoTrack"><span class="track-empty">Upload a video</span></div></div>
+        <div class="timeline-track"><span class="track-label">TEXT</span><div class="track-body text-track" id="textTrack"><span class="track-empty">No text layers</span></div></div>
+        <div class="timeline-track"><span class="track-label">MASKS</span><div class="track-body" id="maskTrack"><span class="track-empty">Draw on the preview to add masks</span></div></div>
+      </div>
+    </section>
+  </main>
+
+  <div class="toast" id="toast" role="status"></div>
+  <script src="/app.js"></script>
+</body>
+</html>
