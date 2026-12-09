@@ -88,7 +88,6 @@
       stroke.points.slice(1).forEach(p => ctx.lineTo(p.x * canvas.width,p.y * canvas.height));
       if (stroke.points.length === 1) ctx.lineTo(stroke.points[0].x * canvas.width + .1,stroke.points[0].y * canvas.height + .1);
     }
-    ctx.stroke();
     ctx.clip();
     if (stroke.tool === "blur") {
       offctx.clearRect(0,0,offscreen.width,offscreen.height);
@@ -269,8 +268,10 @@
     recorder.ondataavailable=e=>{if(e.data&&e.data.size)chunks.push(e.data);};
     const stopped=new Promise((resolve,reject)=>{recorder.onstop=resolve;recorder.onerror=()=>reject(new Error("Browser recording failed."));});
     try {
-      video.currentTime=0;
-      await new Promise(resolve=>{if(video.readyState>=2){resolve();return;}video.addEventListener("seeked",resolve,{once:true});});
+      if (video.currentTime !== 0) {
+        await new Promise(resolve=>{ video.addEventListener("seeked",resolve,{once:true}); video.currentTime=0; });
+      }
+      if (video.readyState < 2) await new Promise(resolve=>video.addEventListener("loadeddata",resolve,{once:true}));
       draw();
       recorder.start(1000);
       const end=video.duration||0;
