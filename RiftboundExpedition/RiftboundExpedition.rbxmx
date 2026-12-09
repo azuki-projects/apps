@@ -184,10 +184,16 @@ local function spawnEnemy(def, index)
     local x = def.zone.pos.X + math.random(-25,25)
     local z = def.zone.pos.Z + math.random(-25,25)
     local root = part(model, "HumanoidRootPart", Vector3.new(4,5,3), CFrame.new(x,def.zone.pos.Y+10,z), def.color, Enum.Material.Neon)
+    root.Anchored = false
     root.CanCollide = true
     model.PrimaryPart = root
     local head = part(model, "Core", Vector3.new(3,3,3), root.CFrame*CFrame.new(0,3.5,0), Color3.new(1,1,1), Enum.Material.Neon)
     head.Shape = Enum.PartType.Ball
+    head.Anchored = false
+    local weld = Instance.new("WeldConstraint")
+    weld.Part0 = root
+    weld.Part1 = head
+    weld.Parent = root
     local hum = Instance.new("Humanoid")
     hum.MaxHealth = def.hp
     hum.Health = def.hp
