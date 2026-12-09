@@ -1,0 +1,421 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox version="4">
+  <External>null</External>
+  <External>nil</External>
+  <Item class="Model" referent="RBX0">
+    <Properties><string name="Name">RiftboundExpedition</string><bool name="Archivable">true</bool></Properties>
+    <Item class="Script" referent="RBX1"><Properties><string name="Name">RiftboundServer</string><ProtectedString name="Source">-- RIFTBOUND: EXPEDITION | Server Bootstrap
+-- Insert this model into Workspace. The bootstrap installs the client controller automatically.
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local DataStoreService = game:GetService("DataStoreService")
+local RunService = game:GetService("RunService")
+local Debris = game:GetService("Debris")
+
+local SAVE = DataStoreService:GetDataStore("Riftbound_PlayerData_v1")
+local ROOT = script.Parent
+local remotes = ReplicatedStorage:FindFirstChild("RiftboundRemotes") or Instance.new("Folder")
+remotes.Name = "RiftboundRemotes"
+remotes.Parent = ReplicatedStorage
+local action = remotes:FindFirstChild("Action") or Instance.new("RemoteEvent")
+action.Name = "Action"
+action.Parent = remotes
+local notify = remotes:FindFirstChild("Notify") or Instance.new("RemoteEvent")
+notify.Name = "Notify"
+notify.Parent = remotes
+
+local client = ROOT:FindFirstChild("ClientController")
+if client then
+    client.Parent = game:GetService("StarterPlayer"):WaitForChild("StarterPlayerScripts")
+end
+
+local world = workspace:FindFirstChild("RiftboundWorld")
+if world then world:Destroy() end
+world = Instance.new("Folder")
+world.Name = "RiftboundWorld"
+world.Parent = workspace
+
+local COLORS = {
+    stone = Color3.fromRGB(48, 58, 78),
+    glow = Color3.fromRGB(91, 225, 255),
+    grass = Color3.fromRGB(56, 145, 116),
+    gold = Color3.fromRGB(255, 196, 75),
+    danger = Color3.fromRGB(255, 91, 111),
+    purple = Color3.fromRGB(153, 105, 255)
+}
+local function part(parent, name, size, cf, color, material)
+    local p = Instance.new("Part")
+    p.Name = name
+    p.Size = size
+    p.CFrame = cf
+    p.Anchored = true
+    p.Color = color
+    p.Material = material or Enum.Material.Slate
+    p.TopSurface = Enum.SurfaceType.Smooth
+    p.BottomSurface = Enum.SurfaceType.Smooth
+    p.Parent = parent
+    return p
+end
+local function billboard(parent, text, color)
+    local gui = Instance.new("BillboardGui")
+    gui.Size = UDim2.fromOffset(220, 42)
+    gui.StudsOffset = Vector3.new(0, 5, 0)
+    gui.AlwaysOnTop = true
+    gui.Parent = parent
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.fromScale(1, 1)
+    label.BackgroundTransparency = 1
+    label.Text = text
+    label.TextColor3 = color or Color3.new(1,1,1)
+    label.TextStrokeTransparency = 0.25
+    label.Font = Enum.Font.GothamBold
+    label.TextScaled = true
+    label.Parent = gui
+end
+local function makeIsland(name, center, radius, topColor)
+    local folder = Instance.new("Folder")
+    folder.Name = name
+    folder.Parent = world
+    local base = part(folder, name .. " Island", Vector3.new(radius*2, 12, radius*2), CFrame.new(center), topColor, Enum.Material.Grass)
+    base.Shape = Enum.PartType.Cylinder
+    base.CFrame = CFrame.new(center) * CFrame.Angles(0, 0, math.rad(90))
+    local underside = part(folder, "Floating Rock", Vector3.new(radius*1.55, 25, radius*1.55), CFrame.new(center.X, center.Y-18, center.Z), COLORS.stone, Enum.Material.Rock)
+    underside.Shape = Enum.PartType.Ball
+    for i=1,10 do
+        local angle = (math.pi*2*i)/10
+        local x,z = center.X+math.cos(angle)*(radius+5), center.Z+math.sin(angle)*(radius+5)
+        local crystal = part(folder, "Rift Crystal", Vector3.new(2, 8+((i%3)*2), 2), CFrame.new(x, center.Y+8, z)*CFrame.Angles(0, angle, math.rad(12)), i%2==0 and COLORS.glow or COLORS.purple, Enum.Material.Neon)
+        crystal.Shape = Enum.PartType.Block
+    end
+    return folder, base
+end
+
+local hub, hubBase = makeIsland("Skyport", Vector3.new(0, 35, 0), 75, Color3.fromRGB(76, 133, 126))
+part(hub, "Landing Platform", Vector3.new(38,2,38), CFrame.new(0,43,0), COLORS.stone, Enum.Material.Metal)
+local spawn = Instance.new("SpawnLocation")
+spawn.Name = "Skyport Spawn"
+spawn.Size = Vector3.new(12,1,12)
+spawn.CFrame = CFrame.new(0,45,0)
+spawn.Anchored = true
+spawn.Neutral = true
+spawn.Duration = 0
+spawn.Parent = hub
+
+local zones = {
+    {name="Mosswild", pos=Vector3.new(230,28,0), radius=62, color=Color3.fromRGB(63,139,95), level=1, enemy="Mossling"},
+    {name="Emberfall", pos=Vector3.new(-230,30,0), radius=62, color=Color3.fromRGB(164,91,65), level=5, enemy="Cinder Warden"},
+    {name="Voidreach", pos=Vector3.new(0,32,230), radius=62, color=Color3.fromRGB(91,79,145), level=10, enemy="Rift Stalker"}
+}
+local zoneFolders = {}
+for _, z in ipairs(zones) do
+    local folder = makeIsland(z.name, z.pos, z.radius, z.color)
+    zoneFolders[z.name] = folder
+    billboard(part(folder, z.name.." Beacon", Vector3.new(7,14,7), CFrame.new(z.pos+Vector3.new(0,11,0)), COLORS.glow, Enum.Material.Neon), z.name.."  •  LEVEL "..z.level, Color3.new(1,1,1))
+    local portal = part(hub, z.name.." Portal", Vector3.new(12,18,2), CFrame.new(z.pos.X/2,48,z.pos.Z/2), COLORS.purple, Enum.Material.Neon)
+    portal.Transparency = 0.25
+    portal.CanCollide = false
+    billboard(portal, "ENTER "..string.upper(z.name), COLORS.glow)
+    local prompt = Instance.new("ProximityPrompt")
+    prompt.ActionText = "Travel"
+    prompt.ObjectText = z.name.." Expedition"
+    prompt.HoldDuration = 0.4
+    prompt.MaxActivationDistance = 15
+    prompt.Parent = portal
+    prompt.Triggered:Connect(function(player)
+        local stats = player:FindFirstChild("leaderstats")
+        local level = stats and stats:FindFirstChild("Level")
+        if level and level.Value &gt;= z.level then
+            local char = player.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if hrp then hrp.CFrame = CFrame.new(z.pos+Vector3.new(0,8,0)) end
+            notify:FireClient(player, "Expedition started: "..z.name)
+        else
+            notify:FireClient(player, "You need level "..z.level.." to enter "..z.name..".")
+        end
+    end)
+end
+
+local function addRelic(parent, position, title, reward)
+    local relic = part(parent, title, Vector3.new(3,5,3), CFrame.new(position)*CFrame.Angles(0,0,math.rad(45)), COLORS.gold, Enum.Material.Neon)
+    relic.Shape = Enum.PartType.Ball
+    billboard(relic, "RELIC: "..title, COLORS.gold)
+    local prompt = Instance.new("ProximityPrompt")
+    prompt.ActionText = "Collect"
+    prompt.ObjectText = title
+    prompt.HoldDuration = 0.8
+    prompt.MaxActivationDistance = 12
+    prompt.Parent = relic
+    local claimed = {}
+    prompt.Triggered:Connect(function(player)
+        if claimed[player.UserId] then return end
+        claimed[player.UserId] = true
+        local stats = player:FindFirstChild("leaderstats")
+        if stats then
+            stats.Essence.Value += reward
+            stats.Relics.Value += 1
+        end
+        notify:FireClient(player, "Relic secured! +"..reward.." Essence")
+        relic.Transparency = 1
+        relic.CanTouch = false
+        prompt.Enabled = false
+    end)
+end
+addRelic(hub, Vector3.new(25,49,0), "Sky Shard", 35)
+addRelic(zoneFolders.Mosswild, zones[1].pos+Vector3.new(22,12,4), "Verdant Heart", 90)
+addRelic(zoneFolders.Emberfall, zones[2].pos+Vector3.new(-20,12,8), "Ember Core", 160)
+addRelic(zoneFolders.Voidreach, zones[3].pos+Vector3.new(15,12,-12), "Void Prism", 280)
+
+local enemyFolder = Instance.new("Folder")
+enemyFolder.Name = "Enemies"
+enemyFolder.Parent = world
+local enemyDefs = {
+    {name="Mossling", hp=65, damage=7, reward=18, color=Color3.fromRGB(93,190,122), zone=zones[1]},
+    {name="Cinder Warden", hp=180, damage=15, reward=55, color=Color3.fromRGB(236,112,67), zone=zones[2]},
+    {name="Rift Stalker", hp=360, damage=24, reward=110, color=Color3.fromRGB(153,105,255), zone=zones[3]}
+}
+local function spawnEnemy(def, index)
+    local model = Instance.new("Model")
+    model.Name = def.name
+    model:SetAttribute("MaxHealth", def.hp)
+    model:SetAttribute("Health", def.hp)
+    model:SetAttribute("Damage", def.damage)
+    model:SetAttribute("Reward", def.reward)
+    model.Parent = enemyFolder
+    local x = def.zone.pos.X + math.random(-25,25)
+    local z = def.zone.pos.Z + math.random(-25,25)
+    local root = part(model, "HumanoidRootPart", Vector3.new(4,5,3), CFrame.new(x,def.zone.pos.Y+10,z), def.color, Enum.Material.Neon)
+    root.CanCollide = true
+    model.PrimaryPart = root
+    local head = part(model, "Core", Vector3.new(3,3,3), root.CFrame*CFrame.new(0,3.5,0), Color3.new(1,1,1), Enum.Material.Neon)
+    head.Shape = Enum.PartType.Ball
+    local hum = Instance.new("Humanoid")
+    hum.MaxHealth = def.hp
+    hum.Health = def.hp
+    hum.WalkSpeed = 10 + def.zone.level
+    hum.Parent = model
+    billboard(root, def.name, def.color)
+    hum.HealthChanged:Connect(function(hp)
+        model:SetAttribute("Health", hp)
+    end)
+    hum.Died:Connect(function()
+        local tag = hum:FindFirstChild("creator")
+        local killer = tag and tag.Value
+        if killer and killer:IsA("Player") then
+            local stats = killer:FindFirstChild("leaderstats")
+            if stats then
+                stats.Essence.Value += def.reward
+                stats.XP.Value += math.floor(def.reward*1.4)
+                local needed = stats.Level.Value*100
+                while stats.XP.Value &gt;= needed do
+                    stats.XP.Value -= needed
+                    stats.Level.Value += 1
+                    needed = stats.Level.Value*100
+                    notify:FireClient(killer, "LEVEL UP! You reached level "..stats.Level.Value)
+                end
+            end
+        end
+        Debris:AddItem(model, 3)
+        task.delay(12, function()
+            if enemyFolder.Parent then spawnEnemy(def, index) end
+        end)
+    end)
+    task.spawn(function()
+        while model.Parent and hum.Health &gt; 0 do
+            local nearest, distance
+            for _, player in ipairs(Players:GetPlayers()) do
+                local char = player.Character
+                local hrp = char and char:FindFirstChild("HumanoidRootPart")
+                local ph = char and char:FindFirstChildOfClass("Humanoid")
+                if hrp and ph and ph.Health &gt; 0 then
+                    local d = (hrp.Position-root.Position).Magnitude
+                    if d &lt; 75 and (not distance or d &lt; distance) then nearest, distance = hrp, d end
+                end
+            end
+            if nearest and distance then
+                hum:MoveTo(nearest.Position)
+                if distance &lt; 6 then
+                    local targetHum = nearest.Parent:FindFirstChildOfClass("Humanoid")
+                    if targetHum then targetHum:TakeDamage(def.damage) end
+                    task.wait(1.4)
+                else task.wait(0.7) end
+            else task.wait(1.5) end
+        end
+    end)
+end
+for _, def in ipairs(enemyDefs) do
+    for i=1,4 do spawnEnemy(def,i) end
+end
+
+local cooldowns = {}
+local function getStats(player)
+    return player:FindFirstChild("leaderstats")
+end
+action.OnServerEvent:Connect(function(player, command)
+    if typeof(command) ~= "string" then return end
+    local now = os.clock()
+    cooldowns[player] = cooldowns[player] or {}
+    local cd = cooldowns[player]
+    local char = player.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    local hum = char and char:FindFirstChildOfClass("Humanoid")
+    if not hrp or not hum or hum.Health &lt;= 0 then return end
+    if command == "Attack" then
+        if now-(cd.attack or 0) &lt; 0.65 then return end
+        cd.attack = now
+        local target, best
+        for _, enemy in ipairs(enemyFolder:GetChildren()) do
+            local root = enemy.PrimaryPart
+            local eh = enemy:FindFirstChildOfClass("Humanoid")
+            if root and eh and eh.Health &gt; 0 then
+                local d = (root.Position-hrp.Position).Magnitude
+                if d &lt;= 13 and (not best or d &lt; best) then target, best = eh, d end
+            end
+        end
+        if target then
+            local damage = 22
+            local stats = getStats(player)
+            if stats then damage += stats.Level.Value*2 end
+            local tag = target:FindFirstChild("creator") or Instance.new("ObjectValue")
+            tag.Name = "creator"
+            tag.Value = player
+            tag.Parent = target
+            Debris:AddItem(tag, 3)
+            target:TakeDamage(damage)
+        end
+    elseif command == "Dash" then
+        if now-(cd.dash or 0) &lt; 3 then return end
+        cd.dash = now
+        hrp.AssemblyLinearVelocity = hrp.CFrame.LookVector*78 + Vector3.new(0,18,0)
+    elseif command == "Heal" then
+        if now-(cd.heal or 0) &lt; 18 then return end
+        cd.heal = now
+        local stats = getStats(player)
+        if stats and stats.Essence.Value &gt;= 25 then
+            stats.Essence.Value -= 25
+            hum.Health = math.min(hum.MaxHealth, hum.Health+45)
+            notify:FireClient(player, "Restored 45 health • 25 Essence")
+        else notify:FireClient(player, "Healing costs 25 Essence.") end
+    end
+end)
+
+local function setupPlayer(player)
+    local stats = Instance.new("Folder")
+    stats.Name = "leaderstats"
+    stats.Parent = player
+    for _, spec in ipairs({{"Level",1},{"XP",0},{"Essence",0},{"Relics",0}}) do
+        local v = Instance.new("IntValue")
+        v.Name, v.Value = spec[1], spec[2]
+        v.Parent = stats
+    end
+    local ok, data = pcall(function() return SAVE:GetAsync("u_"..player.UserId) end)
+    if ok and type(data) == "table" then
+        for name, value in pairs(data) do
+            local stat = stats:FindFirstChild(name)
+            if stat and type(value) == "number" then stat.Value = math.max(0, math.floor(value)) end
+        end
+    end
+    player.CharacterAdded:Connect(function(character)
+        local h = character:WaitForChild("Humanoid", 10)
+        if h then h.MaxHealth = 120; h.Health = 120 end
+    end)
+end
+local function savePlayer(player)
+    local stats = getStats(player)
+    if not stats then return end
+    local data = {}
+    for _, name in ipairs({"Level","XP","Essence","Relics"}) do
+        data[name] = stats[name].Value
+    end
+    pcall(function() SAVE:SetAsync("u_"..player.UserId, data) end)
+end
+Players.PlayerAdded:Connect(setupPlayer)
+Players.PlayerRemoving:Connect(function(player) savePlayer(player); cooldowns[player] = nil end)
+for _, player in ipairs(Players:GetPlayers()) do task.spawn(setupPlayer, player) end
+game:BindToClose(function()
+    for _, player in ipairs(Players:GetPlayers()) do savePlayer(player) end
+end)
+print("[RIFTBOUND] Expedition world loaded.")
+</ProtectedString><bool name="Disabled">false</bool></Properties></Item>
+    <Item class="LocalScript" referent="RBX2"><Properties><string name="Name">ClientController</string><ProtectedString name="Source">-- RIFTBOUND: EXPEDITION | Client Controller
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local remotes = ReplicatedStorage:WaitForChild("RiftboundRemotes")
+local action = remotes:WaitForChild("Action")
+local notify = remotes:WaitForChild("Notify")
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "RiftboundHUD"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = player:WaitForChild("PlayerGui")
+
+local function make(class, props, parent)
+    local obj = Instance.new(class)
+    for k,v in pairs(props) do obj[k] = v end
+    obj.Parent = parent
+    return obj
+end
+local bg = Color3.fromRGB(13,18,31)
+local panel = make("Frame",{Name="MainPanel",AnchorPoint=Vector2.new(0,0),Position=UDim2.fromOffset(18,18),Size=UDim2.fromOffset(280,116),BackgroundColor3=bg,BackgroundTransparency=0.08},gui)
+make("UICorner",{CornerRadius=UDim.new(0,14)},panel)
+make("UIStroke",{Color=Color3.fromRGB(83,205,240),Thickness=1.5,Transparency=0.2},panel)
+make("TextLabel",{BackgroundTransparency=1,Position=UDim2.fromOffset(14,8),Size=UDim2.new(1,-28,0,28),Font=Enum.Font.GothamBlack,Text="RIFTBOUND  /  EXPEDITION",TextColor3=Color3.fromRGB(113,224,255),TextSize=16,TextXAlignment=Enum.TextXAlignment.Left},panel)
+local statsLabel = make("TextLabel",{Name="Stats",BackgroundTransparency=1,Position=UDim2.fromOffset(14,42),Size=UDim2.new(1,-28,0,25),Font=Enum.Font.GothamBold,Text="LEVEL 1  •  0 XP",TextColor3=Color3.new(1,1,1),TextSize=14,TextXAlignment=Enum.TextXAlignment.Left},panel)
+local essenceLabel = make("TextLabel",{BackgroundTransparency=1,Position=UDim2.fromOffset(14,72),Size=UDim2.new(1,-28,0,24),Font=Enum.Font.Gotham,Text="✦ 0 ESSENCE     ◆ 0 RELICS",TextColor3=Color3.fromRGB(255,207,111),TextSize=13,TextXAlignment=Enum.TextXAlignment.Left},panel)
+
+local toast = make("TextLabel",{Name="Toast",AnchorPoint=Vector2.new(0.5,0),Position=UDim2.new(0.5,0,0,32),Size=UDim2.fromOffset(360,44),BackgroundColor3=bg,BackgroundTransparency=1,TextTransparency=1,Font=Enum.Font.GothamBold,TextSize=16,TextColor3=Color3.new(1,1,1),Text="",Visible=false},gui)
+make("UICorner",{CornerRadius=UDim.new(0,12)},toast)
+local toastId = 0
+local function showToast(message)
+    toastId += 1
+    local id = toastId
+    toast.Text = tostring(message)
+    toast.Visible = true
+    TweenService:Create(toast,TweenInfo.new(0.2),{BackgroundTransparency=0.08,TextTransparency=0}):Play()
+    task.delay(2.7,function()
+        if id == toastId then
+            TweenService:Create(toast,TweenInfo.new(0.25),{BackgroundTransparency=1,TextTransparency=1}):Play()
+            task.delay(0.3,function() if id == toastId then toast.Visible=false end end)
+        end
+    end)
+end
+notify.OnClientEvent:Connect(showToast)
+
+local controls = make("Frame",{Name="Controls",AnchorPoint=Vector2.new(1,1),Position=UDim2.new(1,-22,1,-26),Size=UDim2.fromOffset(220,158),BackgroundTransparency=1},gui)
+local function button(text, pos, size, color, command)
+    local b = make("TextButton",{Position=pos,Size=size,BackgroundColor3=color,Text=text,TextColor3=Color3.new(1,1,1),Font=Enum.Font.GothamBlack,TextSize=15,AutoButtonColor=true},controls)
+    make("UICorner",{CornerRadius=UDim.new(0,14)},b)
+    make("UIStroke",{Color=Color3.new(1,1,1),Transparency=0.78,Thickness=1},b)
+    b.Activated:Connect(function() action:FireServer(command) end)
+    return b
+end
+button("⚔  ATTACK",UDim2.fromOffset(104,76),UDim2.fromOffset(116,76),Color3.fromRGB(190,65,83),"Attack")
+button("DASH",UDim2.fromOffset(0,76),UDim2.fromOffset(96,76),Color3.fromRGB(64,119,194),"Dash")
+button("✚ HEAL",UDim2.fromOffset(0,0),UDim2.fromOffset(220,64),Color3.fromRGB(52,151,117),"Heal")
+
+local function bindStats()
+    local stats = player:WaitForChild("leaderstats",20)
+    if not stats then return end
+    local function update()
+        statsLabel.Text = "LEVEL "..stats.Level.Value.."  •  "..stats.XP.Value.." XP"
+        essenceLabel.Text = "✦ "..stats.Essence.Value.." ESSENCE     ◆ "..stats.Relics.Value.." RELICS"
+    end
+    for _,v in ipairs(stats:GetChildren()) do
+        if v:IsA("IntValue") then v.Changed:Connect(update) end
+    end
+    update()
+end
+task.spawn(bindStats)
+
+UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.F then action:FireServer("Attack") end
+    if input.KeyCode == Enum.KeyCode.Q then action:FireServer("Dash") end
+    if input.KeyCode == Enum.KeyCode.H then action:FireServer("Heal") end
+end)
+</ProtectedString><bool name="Disabled">false</bool></Properties></Item>
+  </Item>
+</roblox>
