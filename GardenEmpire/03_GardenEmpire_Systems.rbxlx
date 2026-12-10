@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<roblox version="4"><Item class="ReplicatedStorage" referent="RBX000000000000000000ec"><Properties><string name="Name">ReplicatedStorage</string></Properties><Item class="Folder" referent="RBX000000000000000000eb"><Properties><string name="Name">GardenEmpireRemotes</string></Properties><Item class="RemoteEvent" referent="RBX000000000000000000e9"><Properties><string name="Name">Action</string></Properties></Item><Item class="RemoteEvent" referent="RBX000000000000000000ea"><Properties><string name="Name">Update</string></Properties></Item></Item></Item><Item class="ServerScriptService" referent="RBX000000000000000000ee"><Properties><string name="Name">ServerScriptService</string></Properties><Item class="Script" referent="RBX000000000000000000ed"><Properties><string name="Name">GardenEmpireServer</string><ProtectedString name="Source">local Players=game:GetService(&quot;Players&quot;)
+local RS=game:GetService(&quot;ReplicatedStorage&quot;)
+local DSS=game:GetService(&quot;DataStoreService&quot;)
+local store=DSS:GetDataStore(&quot;GardenEmpire_v1&quot;)
+local rem=RS:WaitForChild(&quot;GardenEmpireRemotes&quot;)
+local Action,Update=rem:WaitForChild(&quot;Action&quot;),rem:WaitForChild(&quot;Update&quot;)
+local C={Wheat={price=10,grow=35,base=18,color=Color3.fromRGB(214,190,92)},Carrot={price=35,grow=65,base=52,color=Color3.fromRGB(238,126,48)},Tomato={price=80,grow=105,base=115,color=Color3.fromRGB(210,62,48)},Berry={price=180,grow=155,base=260,color=Color3.fromRGB(105,64,180)},Pumpkin={price=450,grow=240,base=720,color=Color3.fromRGB(238,139,40)}}
+local data,owned={},{}
+local function fresh() return {coins=250,seeds={Wheat=5,Carrot=2,Tomato=0,Berry=0,Pumpkin=0},crops={},items={},favorites={}} end
+local function send(p) local d=data[p];if d then Update:FireClient(p,{coins=d.coins,seeds=d.seeds,crops=d.crops,catalog=C,items=d.items,favorites=d.favorites}) end end
+local function assign(p) for _,plot in ipairs(workspace.GardenPlots:GetChildren()) do if not plot:GetAttribute(&quot;OwnerUserId&quot;) then plot:SetAttribute(&quot;OwnerUserId&quot;,p.UserId);owned[p]=plot;local s=plot:FindFirstChild(&quot;OwnerSign&quot;,true);local g=s and s:FindFirstChildWhichIsA(&quot;SurfaceGui&quot;);local l=g and g:FindFirstChild(&quot;OwnerName&quot;);if l then l.Text=p.DisplayName..&quot;'s GARDEN&quot; end;return plot end end end
+local function plant(p,seed,bed)
+ local d,plot=data[p],owned[p];if not d or not plot or typeof(bed)~=&quot;Instance&quot; or not bed:IsDescendantOf(plot) then return end
+ local cfg=C[seed];if not cfg or (d.seeds[seed] or 0)&lt;1 or bed:GetAttribute(&quot;Occupied&quot;) then return end
+ d.seeds[seed]-=1;local weight=math.floor((.65+math.random()*1.65)*100)/100;local planted=os.time();bed:SetAttribute(&quot;Occupied&quot;,true);bed:SetAttribute(&quot;Seed&quot;,seed);bed:SetAttribute(&quot;PlantedAt&quot;,planted);bed:SetAttribute(&quot;Weight&quot;,weight)
+ local crop=Instance.new(&quot;Part&quot;);crop.Name=&quot;Growing_&quot;..seed;crop.Shape=Enum.PartType.Ball;crop.Anchored=true;crop.CanCollide=false;crop.Size=Vector3.one*(.7+weight*.25);crop.Color=cfg.color;crop.Position=bed.Position+Vector3.new(0,2,0);crop.Parent=bed
+ local prompt=Instance.new(&quot;ProximityPrompt&quot;);prompt.ActionText=&quot;Harvest&quot;;prompt.ObjectText=seed..&quot; • &quot;..weight..&quot; kg&quot;;prompt.HoldDuration=.3;prompt.Parent=crop
+ prompt.Triggered:Connect(function(who) if who~=p or os.time()-planted&lt;cfg.grow then return end;d.crops[seed]=(d.crops[seed] or 0)+1;table.insert(d.items,{seed=seed,weight=weight});crop:Destroy();bed:SetAttribute(&quot;Occupied&quot;,false);bed:SetAttribute(&quot;Seed&quot;,&quot;&quot;);send(p) end);send(p)
+end
+local function save(p) if data[p] then pcall(function() store:SetAsync(&quot;u&quot;..p.UserId,data[p]) end) end end
+Players.PlayerAdded:Connect(function(p)
+ local ok,loaded=pcall(function()return store:GetAsync(&quot;u&quot;..p.UserId)end);data[p]=(ok and type(loaded)==&quot;table&quot;) and loaded or fresh();local def=fresh();for k,v in pairs(def)do if data[p][k]==nil then data[p][k]=v end end;for n in pairs(C)do data[p].seeds[n]=data[p].seeds[n] or 0;data[p].crops[n]=data[p].crops[n] or 0 end
+ local plot=assign(p);p.CharacterAdded:Connect(function(ch)task.wait(.4);local sp=plot and plot:FindFirstChild(&quot;PlayerSpawn&quot;,true);if sp and ch:FindFirstChild(&quot;HumanoidRootPart&quot;)then ch:PivotTo(sp.CFrame+Vector3.new(0,4,0))end end)
+ for _,bed in ipairs(plot and plot:GetDescendants() or {})do if bed:IsA(&quot;BasePart&quot;) and bed.Name:match(&quot;^Bed_&quot;)then local pr=Instance.new(&quot;ProximityPrompt&quot;);pr.ActionText=&quot;Plant&quot;;pr.ObjectText=&quot;Garden Bed&quot;;pr.HoldDuration=.2;pr.Parent=bed;pr.Triggered:Connect(function(who)if who==p then local seed=&quot;Wheat&quot;;for n in pairs(C)do if(data[p].seeds[n]or 0)&gt;0 then seed=n;break end end;plant(p,seed,bed)end end)end end;send(p)
+end)
+Action.OnServerEvent:Connect(function(p,kind,a)
+ local d=data[p];if not d then return end
+ if kind==&quot;RequestState&quot;then send(p)
+ elseif kind==&quot;BuySeed&quot;then local c=C[a];if c and d.coins&gt;=c.price then d.coins-=c.price;d.seeds[a]=(d.seeds[a]or 0)+1;send(p)end
+ elseif kind==&quot;Sell&quot;then for i=#d.items,1,-1 do local it=d.items[i];if it.seed==a and not d.favorites[tostring(i)]then d.coins+=math.floor(C[a].base*it.weight);table.remove(d.items,i);d.crops[a]=math.max(0,(d.crops[a]or 0)-1);break end end;send(p)
+ elseif kind==&quot;SellAll&quot;then for i=#d.items,1,-1 do local it=d.items[i];if not d.favorites[tostring(i)]then d.coins+=math.floor(C[it.seed].base*it.weight);d.crops[it.seed]=math.max(0,(d.crops[it.seed]or 0)-1);table.remove(d.items,i)end end;send(p)end
+end)
+Players.PlayerRemoving:Connect(function(p)save(p);if owned[p]then owned[p]:SetAttribute(&quot;OwnerUserId&quot;,nil)end;data[p]=nil;owned[p]=nil end)
+task.spawn(function()while task.wait(90)do for p in pairs(data)do save(p)end end end)
+game:BindToClose(function()for p in pairs(data)do save(p)end end)</ProtectedString></Properties></Item></Item></roblox>
