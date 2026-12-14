@@ -146,11 +146,15 @@ app.get("/docs", (_req, res) => {
 });
 
 app.get("/docs/quickstart.md", (_req, res) => {
-  res.type("text/markdown").sendFile(__dirname + "/docs/QUICKSTART.md");
+  res.sendFile(__dirname + "/docs/QUICKSTART.md", {
+    headers: { "Content-Type": "text/markdown; charset=utf-8" }
+  });
 });
 
 app.get("/docs/security.md", (_req, res) => {
-  res.type("text/markdown").sendFile(__dirname + "/docs/SECURITY.md");
+  res.sendFile(__dirname + "/docs/SECURITY.md", {
+    headers: { "Content-Type": "text/markdown; charset=utf-8" }
+  });
 });
 
 app.get("/openapi.json", (_req, res) => {
@@ -185,8 +189,8 @@ app.post("/mcp", requireMcpKey, async (req, res) => {
   });
 
   res.on("close", () => {
-    transport.close().catch(() => {});
-    mcpServer.close().catch(() => {});
+    Promise.resolve(transport.close()).catch(() => {});
+    Promise.resolve(mcpServer.close()).catch(() => {});
   });
 
   try {
