@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: azuki-http
+    runtime: node
+    plan: free
+    rootDir: azuki-http
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MCP_API_KEY
+        sync: false
