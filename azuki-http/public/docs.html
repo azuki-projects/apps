@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Azuki HTTP Client — Documentation</title>
+<style>
+:root{color-scheme:dark;--bg:#0a101b;--panel:#121e30;--line:#293a52;--text:#eaf2ff;--muted:#a5b4c9;--blue:#75c2ff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.7 system-ui,sans-serif}main{max-width:850px;margin:auto;padding:38px 22px}a{color:var(--blue)}.nav{display:flex;gap:15px;flex-wrap:wrap;border-bottom:1px solid var(--line);padding-bottom:16px}article{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:22px;margin:22px 0}h1{line-height:1.15}h2{margin-top:26px}code,pre{background:#080e18;border:1px solid var(--line);border-radius:7px;padding:3px 6px;overflow-wrap:anywhere}pre{padding:14px;overflow:auto}p,li{color:var(--muted)}
+</style></head>
+<body><main>
+<nav class="nav"><a href="/">Azuki HTTP Client</a><a href="/docs/quickstart.md">Quickstart Markdown</a><a href="/docs/security.md">Security Markdown</a><a href="/openapi.json">OpenAPI JSON</a></nav>
+<h1>Documentation</h1>
+<p>Azuki HTTP Client exposes controlled HTTPS requests as MCP tools over Streamable HTTP.</p>
+<article>
+<h2>1. Connect</h2><p>Use the service's <code>/mcp</code> endpoint with Streamable HTTP transport and an <code>Authorization: Bearer YOUR_MCP_API_KEY</code> header. The key is configured as a Render environment secret.</p>
+<h2>2. Call the request tool</h2><pre>{
+  "method": "POST",
+  "url": "https://api.example.com/v1/items",
+  "headers": {
+    "Authorization": "Bearer YOUR_TARGET_API_TOKEN",
+    "Content-Type": "application/json"
+  },
+  "body": {
+    "name": "sample"
+  }
+}</pre>
+<h2>3. Understand the result</h2><p>The tool returns the HTTP status, selected response headers, response body, and final URL. Responses are returned as text.</p>
+<h2>4. Security</h2><p>Only HTTPS destinations with public IP addresses are accepted. Local and private networks are blocked. Requests and responses are limited to 1 MiB, with a maximum 20-second timeout and three redirects.</p>
+<p><a href="/docs/quickstart.md">Read the complete quickstart</a> or <a href="/docs/security.md">read the security model</a>.</p>
+</article></main></body></html>
