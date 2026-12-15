@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: text-to-zip-azuki
+    runtime: node
+    plan: free
+    rootDir: text-to-zip-azuki
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PUBLIC_BASE_URL
+        sync: false
+      - key: STORAGE_DIR
+        value: /var/data/archives
