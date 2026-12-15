@@ -8,10 +8,10 @@ Azuki HTTP Client is a Node.js Model Context Protocol (MCP) server. It gives an 
 
 - Transport: Streamable HTTP (stateless mode)
 - Endpoint: `https://YOUR-SERVICE.onrender.com/mcp`
-- Authentication: HTTP Bearer token
-- Header: `Authorization: Bearer YOUR_MCP_API_KEY`
+- Authentication: None
+- Required headers: None
 
-The MCP endpoint accepts JSON-RPC messages over HTTP POST. It is not a generic browser CORS proxy.
+The MCP endpoint accepts JSON-RPC messages over HTTP POST. It is public, so anyone who discovers the endpoint can call it. A basic per-IP limit of 60 MCP requests per minute applies.
 
 ## Tools
 
@@ -43,7 +43,7 @@ Reads one of `overview`, `quickstart`, or `security`.
 4. Set **Build Command** to `npm install`.
 5. Set **Start Command** to `npm start`.
 6. Set **Health Check Path** to `/health`.
-7. Add an environment variable named `MCP_API_KEY` with a randomly generated secret of at least 32 characters.
+7. No MCP_API_KEY environment variable is needed.
 8. Deploy the service.
 
 Render supplies `PORT`. The app binds to `0.0.0.0` and uses that value.
@@ -54,8 +54,6 @@ Requires Node.js 20 or newer.
 
 ```bash
 cd azuki-http
-cp .env.example .env
-# Set MCP_API_KEY to a random secret in .env
 npm install
 npm start
 ```
@@ -70,4 +68,4 @@ The server listens on `http://0.0.0.0:10000` by default.
 - `/openapi.json` — HTTP endpoint description
 - `/health` — health check
 
-The MCP endpoint is separate from the public documentation routes and requires the bearer token.
+The MCP endpoint is public and does not require an API key.
