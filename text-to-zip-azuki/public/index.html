@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#0b0d12">
+  <title>Text to ZIP — Azuki</title>
+  <style>
+    :root{color-scheme:dark;font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;background:#0b0d12;color:#e9edf5}
+    *{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(ellipse at 15% 0%,#17243a 0,transparent 42%),#0b0d12}
+    header{max-width:1000px;margin:auto;padding:26px 20px;display:flex;justify-content:space-between;align-items:center}
+    .brand{font-weight:800;letter-spacing:.2px}.brand span{color:#77aaff}
+    nav a{color:#aebbd0;text-decoration:none;margin-left:18px;font-size:14px}
+    main{max-width:1000px;margin:38px auto;padding:0 20px}
+    .hero{margin-bottom:28px}.eyebrow{color:#82adf4;font-size:12px;text-transform:uppercase;letter-spacing:2px;font-weight:700}
+    h1{font-size:clamp(34px,7vw,58px);line-height:1.05;margin:12px 0}.sub{color:#9eacc1;max-width:650px;line-height:1.6}
+    .panel{background:#111722;border:1px solid #263246;border-radius:18px;padding:22px;box-shadow:0 20px 70px #0005}
+    label{display:block;font-size:13px;color:#b9c5d7;margin:14px 0 7px}
+    input,textarea{width:100%;border:1px solid #2b394f;background:#0b111b;color:#eef4ff;border-radius:10px;padding:12px;font:inherit;outline:none}
+    input:focus,textarea:focus{border-color:#6e9de8}textarea{min-height:260px;resize:vertical;font:13px ui-monospace,SFMono-Regular,Consolas,monospace}
+    .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+    button{border:0;border-radius:11px;padding:13px 18px;background:#76a7f5;color:#07101f;font-weight:800;font-size:14px;cursor:pointer}
+    button:disabled{opacity:.55;cursor:wait}.hint{color:#8190a6;font-size:12px;line-height:1.5}
+    #status{margin-top:16px;color:#b9c8dd;overflow-wrap:anywhere}#result{display:none;margin-top:16px;padding:16px;border-radius:12px;background:#0b1d19;border:1px solid #245d4d}
+    #result a{color:#8ce0bd;font-weight:700;overflow-wrap:anywhere}.features{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin:18px 0 32px}
+    .feature{padding:15px;border:1px solid #202c3d;border-radius:13px;background:#0f151f}.feature b{display:block;margin-bottom:5px}.feature small{color:#8f9db2}
+    footer{max-width:1000px;margin:25px auto;padding:0 20px 35px;color:#77869c;font-size:12px}
+    @media(max-width:560px){header{padding:20px}nav a{margin-left:10px}main{margin:22px auto}.panel{padding:16px}}
+  </style>
+</head>
+<body>
+  <header><div class="brand">AZUKI <span>TOOLS</span></div><nav><a href="/docs">Docs</a><a href="/openapi.json">API</a></nav></header>
+  <main>
+    <section class="hero">
+      <div class="eyebrow">File packaging service</div>
+      <h1>Text in.<br><span style="color:#80aef7">ZIP out.</span></h1>
+      <p class="sub">Package generated code, documents, and folder structures into one downloadable ZIP. No account or API key required.</p>
+    </section>
+    <section class="features">
+      <div class="feature"><b>No authentication</b><small>Use the endpoint directly from your MCP client.</small></div>
+      <div class="feature"><b>3-hour links</b><small>Archives are automatically removed after three hours.</small></div>
+      <div class="feature"><b>Folder support</b><small>Preserve relative paths and nested project folders.</small></div>
+    </section>
+    <section class="panel">
+      <h2 style="margin:0 0 5px">Create an archive</h2>
+      <p class="hint">Paste a JSON object containing a name and files array. Each file needs a relative path and complete content.</p>
+      <label for="archiveName">Archive name</label>
+      <input id="archiveName" value="azuki-project" maxlength="64">
+      <label for="payload">Files JSON</label>
+      <textarea id="payload" spellcheck="false">{
+  "files": [
+    { "path": "README.md", "content": "# My project\n\nCreated with Text to ZIP — Azuki." },
+    { "path": "src/index.js", "content": "console.log('Hello from Azuki');" }
+  ],
+  "directories": ["assets", "empty-folder"]
+}</textarea>
+      <div class="row" style="margin-top:14px"><button id="create">Build ZIP archive</button><span class="hint">Limits: 150 files · 5 MiB/file · 20 MiB total</span></div>
+      <div id="status" role="status"></div>
+      <div id="result"><b>Archive ready</b><p style="margin:8px 0"><a id="download" href="#">Download ZIP</a></p><div class="hint" id="expiry"></div></div>
+    </section>
+  </main>
+  <footer>Text to ZIP — Azuki · Archives may be lost earlier during a server restart on ephemeral hosting.</footer>
+  <script>
+    const button = document.getElementById("create");
+    const status = document.getElementById("status");
+    const result = document.getElementById("result");
+    button.addEventListener("click", async () => {
+      result.style.display = "none";
+      let body;
+      try {
+        body = JSON.parse(document.getElementById("payload").value);
+      } catch (error) {
+        status.textContent = "Invalid JSON: " + error.message;
+        return;
+      }
+      body.name = document.getElementById("archiveName").value || "azuki-project";
+      button.disabled = true;
+      button.textContent = "Building…";
+      status.textContent = "Creating your archive…";
+      try {
+        const response = await fetch("/api/archives", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body)
+        });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Archive creation failed.");
+        document.getElementById("download").href = data.download_url;
+        document.getElementById("download").textContent = data.download_url;
+        document.getElementById("expiry").textContent = "Expires: " + new Date(data.expires_at).toLocaleString() + " · " + data.file_count + " files · " + data.size_bytes + " bytes";
+        result.style.display = "block";
+        status.textContent = "Success.";
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        button.disabled = false;
+        button.textContent = "Build ZIP archive";
+      }
+    });
+  </script>
+</body>
+</html>
