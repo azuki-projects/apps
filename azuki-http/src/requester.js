@@ -101,8 +101,24 @@ function sendPinnedRequest(url, method, headers, body, timeoutMs, address) {
       path: url.pathname + url.search,
       headers: requestHeaders,
       servername: net.isIP(url.hostname) ? undefined : url.hostname,
-      lookup: (_hostname, _options, callback) => {
-        callback(null, address.address, address.family);
+      lookup: (...args) => {
+        const callback = args[args.length - 1];
+        const lookupOptions = args.length >= 3 && args[1] && typeof args[1] === "object"
+          ? args[1]
+          : {};
+        if (typeof callback !== "function") {
+          throw new Error("The HTTPS client supplied an invalid DNS lookup callback.");
+        }
+        if (!address || typeof address.address !== "string" || !Number.isInteger(address.family)) {
+          callback(new Error("A validated public IP address was not available."));
+          return;
+        }
+        // Node.js expects an array when dns.lookup is called with { all: true }.
+        if (lookupOptions.all) {
+          callback(null, [{ address: address.address, family: address.family }]);
+        } else {
+          callback(null, address.address, address.family);
+        }
       }
     };
 
