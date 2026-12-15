@@ -241,21 +241,65 @@ app.get("/api/info", (req, res) => res.json({
 
 app.get("/docs", (req, res) => res.type("html").send(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Text to ZIP — Docs</title><style>body{font:16px system-ui;max-width:850px;margin:40px auto;padding:0 18px;background:#0b0d12;color:#e8edf5;line-height:1.6}a{color:#8ab4ff}code,pre{background:#171c26;padding:3px 6px;border-radius:6px;overflow:auto}h1,h2{color:#fff}</style><h1>Text to ZIP — Azuki</h1><p>Turn generated files into a ZIP download. No API key or login is required.</p><h2>MCP connection</h2><p>Configure your MCP client to connect to <code>${getBaseUrl(req)}/mcp</code> using Streamable HTTP.</p><h2>Tool: text_to_zip</h2><p>Arguments: <code>name</code>, <code>files</code> (array of <code>{path, content, encoding?}</code>), and optional <code>directories</code>. Content is UTF-8 unless <code>encoding</code> is <code>base64</code>.</p><h2>Other tools</h2><ul><li><code>list_active_archives</code> — list active archives.</li><li><code>delete_archive</code> — delete an archive by ID.</li></ul><h2>HTTP API</h2><p><code>POST /api/archives</code> accepts JSON with <code>name</code>, <code>files</code>, and optional <code>directories</code>. Download with <code>GET /download/:id/:filename</code>.</p><h2>Limits and retention</h2><ul><li>150 files per archive.</li><li>5 MiB per file; 20 MiB total uncompressed.</li><li>30 archive creations per IP per hour.</li><li>Archives expire after 3 hours and are removed by a background cleanup task.</li></ul><p>On Render Free, the local filesystem is ephemeral. A restart or redeploy can remove archives earlier than their 3-hour expiry unless a persistent disk is attached.</p><p><a href="/">Open the web app</a> · <a href="/openapi.json">OpenAPI JSON</a></p></html>`));
 
-app.get("/openapi.json", (req, res) => res.json({
-  openapi: "3.1.0",
-  info: { title: "Text to ZIP — Azuki", version: "1.0.0" },
-  servers: [{ url: getBaseUrl(req) }],
-  paths: {
-    "/api/archives": {
-      post: {
-        summary: "Create a ZIP archive",
-        requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["files"], properties: { name: { type: "string" }, files: { type: "array", items: { type: "object", required: ["path", "content"], properties: { path: { type: "string" }, content: { type: "string" }, encoding: { type: "string", enum: ["utf8", "base64"] } } } }, directories: { type: "array", items: { type: "string" } } } } } } },
-        responses: { "201": { description: "Archive created" }, "400": { description: "Invalid input" }, "429": { description: "Creation limit reached" } }
+app.get("/openapi.json", (req, res) => {
+  res.json({
+    openapi: "3.1.0",
+    info: { title: "Text to ZIP — Azuki", version: "1.0.0" },
+    servers: [{ url: getBaseUrl(req) }],
+    paths: {
+      "/api/archives": {
+        post: {
+          summary: "Create a ZIP archive",
+          requestBody: {
+            required: true,
+            content: {
+              "application/json": {
+                schema: {
+                  type: "object",
+                  required: ["files"],
+                  properties: {
+                    name: { type: "string" },
+                    files: {
+                      type: "array",
+                      items: {
+                        type: "object",
+                        required: ["path", "content"],
+                        properties: {
+                          path: { type: "string" },
+                          content: { type: "string" },
+                          encoding: { type: "string", enum: ["utf8", "base64"] }
+                        }
+                      }
+                    },
+                    directories: { type: "array", items: { type: "string" } }
+                  }
+                }
+              }
+            }
+          },
+          responses: {
+            "201": { description: "Archive created" },
+            "400": { description: "Invalid input" },
+            "429": { description: "Creation limit reached" }
+          }
+        }
+      },
+      "/download/{id}/{filename}": {
+        get: {
+          summary: "Download a ZIP archive",
+          parameters: [
+            { name: "id", in: "path", required: true, schema: { type: "string" } },
+            { name: "filename", in: "path", required: true, schema: { type: "string" } }
+          ],
+          responses: {
+            "200": { description: "ZIP file" },
+            "404": { description: "Not found or expired" }
+          }
+        }
       }
-    },
-    "/download/{id}/{filename}": { get: { summary: "Download a ZIP archive", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }, { name: "filename", in: "path", required: true, schema: { type: "string" } }], responses: { "200": { description: "ZIP file" }, "404": { description: "Not found or expired" } } }
-  }
-}));
+    }
+  });
+});
 
 app.post("/api/archives", rateLimit, async (req, res) => {
   try {
