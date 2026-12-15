@@ -2,7 +2,7 @@
   "name": "azuki-http",
   "version": "1.0.0",
   "private": true,
-  "description": "A secured Streamable HTTP MCP server for making HTTPS requests to public API endpoints.",
+  "description": "A public Streamable HTTP MCP server for controlled HTTPS requests to public API endpoints.",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
