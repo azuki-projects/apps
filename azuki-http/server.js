@@ -1,6 +1,5 @@
 "use strict";
 
-const crypto = require("node:crypto");
 const express = require("express");
 const { z } = require("zod");
 const { McpServer } = require("@modelcontextprotocol/sdk/server/mcp.js");
@@ -9,30 +8,42 @@ const { requestHttps } = require("./src/requester");
 
 const PORT = Number(process.env.PORT) || 10000;
 const HOST = "0.0.0.0";
-const API_KEY = process.env.MCP_API_KEY;
-
-if (!API_KEY || API_KEY.length < 32) {
-  console.error("Startup blocked: set MCP_API_KEY to a random secret of at least 32 characters.");
-  process.exit(1);
-}
+const RATE_LIMIT_WINDOW_MS = 60 * 1000;
+const RATE_LIMIT_MAX = 60;
+const ipRequests = new Map();
 
 const app = express();
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(express.json({ limit: "1mb", strict: true }));
 
-function safeEqual(a, b) {
-  const left = Buffer.from(String(a));
-  const right = Buffer.from(String(b));
-  return left.length === right.length && crypto.timingSafeEqual(left, right);
-}
+function rateLimitMcp(req, res, next) {
+  const now = Date.now();
+  const ip = req.ip || req.socket.remoteAddress || "unknown";
+  let entry = ipRequests.get(ip);
 
-function requireMcpKey(req, res, next) {
-  const auth = req.headers.authorization || "";
-  const match = auth.match(/^Bearer\s+(.+)$/i);
-  if (!match || !safeEqual(match[1], API_KEY)) {
-    res.set("WWW-Authenticate", "Bearer");
-    return res.status(401).json({ error: "Unauthorized. Provide the configured MCP bearer token." });
+  if (!entry || now >= entry.resetAt) {
+    entry = { count: 0, resetAt: now + RATE_LIMIT_WINDOW_MS };
+    ipRequests.set(ip, entry);
   }
+
+  entry.count += 1;
+  res.set("RateLimit-Limit", String(RATE_LIMIT_MAX));
+  res.set("RateLimit-Remaining", String(Math.max(0, RATE_LIMIT_MAX - entry.count)));
+  res.set("RateLimit-Reset", String(Math.ceil(entry.resetAt / 1000)));
+
+  if (entry.count > RATE_LIMIT_MAX) {
+    res.set("Retry-After", String(Math.max(1, Math.ceil((entry.resetAt - now) / 1000))));
+    return res.status(429).json({ error: "Rate limit exceeded. Try again after the rate-limit window resets." });
+  }
+
+  // Opportunistically remove expired entries to keep the in-memory table bounded.
+  if (ipRequests.size > 1000) {
+    for (const [key, value] of ipRequests) {
+      if (now >= value.resetAt) ipRequests.delete(key);
+    }
+  }
+
   next();
 }
 
@@ -46,7 +57,8 @@ It exposes a tool named http_request for calling public HTTPS API endpoints.
 - Documentation: GET /docs and /docs/quickstart.md
 - OpenAPI description: GET /openapi.json
 
-Every MCP request requires an Authorization: Bearer <MCP_API_KEY> header.
+The MCP endpoint is public and does not require an API key.
+A basic per-IP rate limit applies: 60 MCP requests per minute.
 Outbound requests are restricted to HTTPS and public internet hosts.
 `;
 
@@ -178,26 +190,25 @@ app.get("/openapi.json", (_req, res) => {
     info: {
       title: "Azuki HTTP Client",
       version: "1.0.0",
-      description: "MCP server for controlled outbound HTTPS requests."
+      description: "Public MCP server for controlled outbound HTTPS requests."
     },
     paths: {
       "/health": { get: { summary: "Health check", responses: { "200": { description: "Service healthy" } } } },
       "/mcp": {
         post: {
           summary: "MCP Streamable HTTP endpoint",
-          description: "Send MCP JSON-RPC requests. Requires Authorization: Bearer token.",
-          security: [{ bearerAuth: [] }],
-          responses: { "200": { description: "MCP response" }, "401": { description: "Unauthorized" } }
+          description: "Send MCP JSON-RPC requests. No authentication is required. A per-IP rate limit of 60 requests per minute applies.",
+          responses: {
+            "200": { description: "MCP response" },
+            "429": { description: "Rate limit exceeded" }
+          }
         }
       }
-    },
-    components: {
-      securitySchemes: { bearerAuth: { type: "http", scheme: "bearer" } }
     }
   });
 });
 
-app.post("/mcp", requireMcpKey, async (req, res) => {
+app.post("/mcp", rateLimitMcp, async (req, res) => {
   const mcpServer = createMcpServer();
   const transport = new StreamableHTTPServerTransport({
     sessionIdGenerator: undefined
