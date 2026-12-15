@@ -1,0 +1,13 @@
+{
+  "name": "azuki-roblox-mcp",
+  "version": "1.0.0",
+  "description": "Remote MCP server for Roblox project generation and Open Cloud publishing",
+  "main": "index.js",
+  "scripts": { "start": "node index.js", "check": "node --check index.js && node --check src/roblox.js && node --check src/docs.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.2",
+    "express": "^5.1.0",
+    "zod": "^3.25.76"
+  }
+}
