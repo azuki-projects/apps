@@ -67,16 +67,31 @@ function createMcpServer() {
         headers: z.record(z.string(), z.string()).optional().describe("Optional request headers. Use Authorization for the target API's credentials."),
         body: z.union([z.string(), z.record(z.string(), z.unknown()), z.array(z.unknown())]).optional().describe("Optional text or JSON request body. JSON values are serialized automatically."),
         timeout_ms: z.number().int().min(1000).max(20000).optional().describe("Request timeout from 1000 to 20000 milliseconds.")
-      }
+      },
+      outputSchema: z.object({
+        status: z.number(),
+        headers: z.record(z.string(), z.string()),
+        body: z.string(),
+        body_truncated: z.boolean(),
+        final_url: z.string()
+      })
     },
     async (args) => {
       try {
         const result = await requestHttps(args);
+        const headerLines = Object.entries(result.headers)
+          .map(([name, value]) => `${name}: ${value}`)
+          .join("\n");
+        const readableText = [
+          `HTTP ${result.status}`,
+          `Final URL: ${result.final_url}`,
+          headerLines ? `Response headers:\n${headerLines}` : "",
+          "Response body:",
+          result.body || "(empty response body)"
+        ].filter(Boolean).join("\n\n");
         return {
-          content: [{
-            type: "text",
-            text: JSON.stringify(result, null, 2)
-          }]
+          content: [{ type: "text", text: readableText }],
+          structuredContent: result
         };
       } catch (error) {
         return {
