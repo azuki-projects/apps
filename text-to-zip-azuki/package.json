@@ -1,0 +1,20 @@
+{
+  "name": "text-to-zip-azuki",
+  "version": "1.0.0",
+  "description": "A no-auth MCP server and web interface that turns generated files into downloadable ZIP archives.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.25.1",
+    "archiver": "^7.0.1",
+    "express": "^5.1.0",
+    "zod": "^3.25.76"
+  }
+}
