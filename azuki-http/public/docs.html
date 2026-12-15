@@ -10,7 +10,7 @@
 <h1>Documentation</h1>
 <p>Azuki HTTP Client exposes controlled HTTPS requests as MCP tools over Streamable HTTP.</p>
 <article>
-<h2>1. Connect</h2><p>Use the service's <code>/mcp</code> endpoint with Streamable HTTP transport and an <code>Authorization: Bearer YOUR_MCP_API_KEY</code> header. The key is configured as a Render environment secret.</p>
+<h2>1. Connect</h2><p>Use the public service's <code>/mcp</code> endpoint with Streamable HTTP transport. No API key or Authorization header is required.</p>
 <h2>2. Call the request tool</h2><pre>{
   "method": "POST",
   "url": "https://api.example.com/v1/items",
@@ -23,6 +23,6 @@
   }
 }</pre>
 <h2>3. Understand the result</h2><p>The tool returns the HTTP status, selected response headers, response body, and final URL. Responses are returned as text.</p>
-<h2>4. Security</h2><p>Only HTTPS destinations with public IP addresses are accepted. Local and private networks are blocked. Requests and responses are limited to 1 MiB, with a maximum 20-second timeout and three redirects.</p>
+<h2>4. Security and usage</h2><p>The MCP endpoint is public and allows up to 60 requests per minute per IP address. Only HTTPS destinations with public IP addresses are accepted. Local and private networks are blocked. Requests and responses are limited to 1 MiB, with a maximum 20-second timeout and three redirects.</p>
 <p><a href="/docs/quickstart.md">Read the complete quickstart</a> or <a href="/docs/security.md">read the security model</a>.</p>
 </article></main></body></html>
