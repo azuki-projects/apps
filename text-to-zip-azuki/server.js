@@ -277,7 +277,7 @@ app.get("/download/:id/:filename", async (req, res) => {
 
 app.get("/", (req, res) => res.sendFile(path.join(__dirname, "public", "index.html")));
 
-app.post("/mcp", async (req, res) => {
+app.post("/mcp", rateLimit, async (req, res) => {
   const server = new McpServer({ name: "text-to-zip-azuki", version: "1.0.0" });
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
   registerMcpTools(server, req);
