@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: azuki-roblox-mcp
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: UID
+        sync: false
+      - key: PID
+        sync: false
+      - key: KEY
+        sync: false
+      - key: MCP_AUTH_TOKEN
+        sync: false
