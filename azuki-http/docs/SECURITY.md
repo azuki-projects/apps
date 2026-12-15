@@ -1,12 +1,12 @@
 # Security model
 
-Azuki HTTP Client is an outbound HTTPS requester. It is intentionally not an unrestricted network tunnel.
+Azuki HTTP Client is a public outbound HTTPS requester. It is intentionally not an unrestricted network tunnel.
 
-## Authentication
+## Authentication and public access
 
-The MCP endpoint requires a bearer token in the `Authorization` header. Configure `MCP_API_KEY` as a secret environment variable in Render. Never commit the real key to GitHub, documentation, chat logs, or a public issue.
+The MCP endpoint does not require authentication. Anyone who knows or discovers the endpoint can call its tools. A basic in-memory per-IP rate limit allows up to 60 MCP requests per minute per IP address. This limit resets when the service restarts and is not a substitute for authentication, billing controls, or a distributed abuse-prevention system.
 
-Use a long random token (at least 32 characters). Rotate it if it is exposed.
+Because the service is public, monitor Render usage and logs. Public access can consume your service resources and may be abused to send requests to third-party public APIs.
 
 ## Outbound request restrictions
 
@@ -25,14 +25,13 @@ Use a long random token (at least 32 characters). Rotate it if it is exposed.
 
 Only use APIs you own or are authorized to access. The service does not bypass authentication, rate limits, access controls, or API terms.
 
-The requester validates DNS immediately before connecting and pins the selected IP for the connection. As with any general-purpose outbound API client, keep the service patched and monitor usage. Do not expose the MCP endpoint without its bearer token.
+The requester validates DNS immediately before connecting and pins the selected IP for the connection. As with any general-purpose outbound API client, keep the service patched and monitor usage.
 
 Response bodies are returned as text. Binary response decoding and file downloads are not implemented.
 
 ## Operational recommendations
 
-- Keep `MCP_API_KEY` in Render's Environment settings, not in source control.
-- Rotate the key periodically and immediately after suspected exposure.
-- Review Render logs and usage for unexpected activity.
+- Monitor Render logs and usage for unexpected activity.
+- Consider restoring authentication or adding stronger abuse controls if usage becomes excessive.
 - Use a dedicated API credential with the minimum permissions needed for the target API.
 - Avoid sending personal, financial, or other sensitive information unless the target service is trusted and the request is necessary.
