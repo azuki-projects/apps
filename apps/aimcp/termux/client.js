@@ -5,212 +5,515 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
-const WebSocket = require("ws");
+const { execFileSync } = require("child_process");
 
-const CONFIG_FILE = path.join(os.homedir(), ".aimcp", "config.json");
-let config;
-let socket;
-let reconnectTimer;
-let stopped = false;
-let paired = false;
+function loadWebSocket() {
+  const candidates = [];
 
-function out(label, message) {
-  const time = new Date().toLocaleTimeString();
-  console.log(`[${time}] [AIMCP] [${label}] ${message}`);
+  try {
+    candidates.push(execFileSync("npm", ["root", "-g"], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"]
+    }).trim());
+  } catch {}
+
+  if (process.env.PREFIX) {
+    candidates.push(path.join(process.env.PREFIX, "lib", "node_modules"));
+  }
+
+  candidates.push("/data/data/com.termux/files/usr/lib/node_modules");
+
+  for (const root of candidates) {
+    if (!root) continue;
+    try {
+      return require(path.join(root, "ws"));
+    } catch {}
+  }
+
+  console.error("[AIMCP] Missing global dependency. Run: npm install -g ws");
+  process.exit(1);
 }
-function loadConfig() {
-  try { config = JSON.parse(fs.readFileSync(CONFIG_FILE, "utf8")); }
-  catch { console.error("AIMCP is not configured. Run the installer again."); process.exit(1); }
-  if (!config.server || !config.root) { console.error("Invalid ~/.aimcp/config.json"); process.exit(1); }
-  config.root = path.resolve(config.root.replace(/^~/, os.homedir()));
+
+const WebSocket = loadWebSocket();
+const SERVER_URL = "https://aimcpsjg.onrender.com";
+const WS_URL = SERVER_URL.replace(/^http/, "ws").replace(/\/+$/, "") + "/device";
+
+const readline = require("readline");
+const rl = readline.createInterface({
+  input: process.stdin,
+  output: process.stdout
+});
+
+function log(label, message) {
+  console.log("[" + new Date().toLocaleTimeString() + "] [AIMCP] [" + label + "] " + message);
 }
+
+function askRoot() {
+  return new Promise(resolve => {
+    rl.question("AIMCP root [~ = current directory]: ", answer => {
+      const value = answer.trim();
+      const chosen = !value || value === "~" || value === "."
+        ? process.cwd()
+        : value.replace(/^~(?=\/)/, os.homedir());
+
+      let root;
+      try {
+        root = fs.realpathSync(path.resolve(chosen));
+        if (!fs.statSync(root).isDirectory()) throw new Error("Not a directory");
+      } catch (error) {
+        console.error("[AIMCP] Invalid root folder: " + error.message);
+        process.exit(1);
+      }
+
+      resolve(root);
+    });
+  });
+}
+
 function randomCode() {
   return String(crypto.randomInt(10000000, 100000000));
 }
-function isInside(root, target) {
-  const rel = path.relative(root, target);
-  return rel === "" || (!rel.startsWith(".." + path.sep) && rel !== ".." && !path.isAbsolute(rel));
+
+function inside(root, target) {
+  const relative = path.relative(root, target);
+  return relative === "" ||
+    (!relative.startsWith(".." + path.sep) &&
+     relative !== ".." &&
+     !path.isAbsolute(relative));
 }
-function safePath(input, allowMissing = false) {
-  if (typeof input !== "string" || !input || input.includes("\0")) throw new Error("Invalid path.");
-  const candidate = path.resolve(config.root, input);
-  if (!isInside(config.root, candidate)) throw new Error("Access denied: path is outside the selected root.");
+
+function safePath(root, input, allowMissing = false) {
+  if (typeof input !== "string" || !input.trim() || input.includes("\0")) {
+    throw new Error("Invalid path.");
+  }
+
+  const candidate = path.resolve(root, input);
+  if (!inside(root, candidate)) {
+    throw new Error("Access denied: path is outside the selected root.");
+  }
+
   let current = candidate;
   while (!fs.existsSync(current)) {
     const parent = path.dirname(current);
     if (parent === current) break;
     current = parent;
   }
+
   const realExisting = fs.realpathSync(current);
-  if (!isInside(config.root, realExisting)) throw new Error("Access denied: symlink escapes the selected root.");
-  if (!allowMissing && !fs.existsSync(candidate)) throw new Error("Path does not exist.");
+  if (!inside(root, realExisting)) {
+    throw new Error("Access denied: symlink escapes the selected root.");
+  }
+
   if (fs.existsSync(candidate)) {
+    const stats = fs.lstatSync(candidate);
+    if (stats.isSymbolicLink()) {
+      const realTarget = fs.realpathSync(candidate);
+      if (!inside(root, realTarget)) {
+        throw new Error("Access denied: symlink escapes the selected root.");
+      }
+      return realTarget;
+    }
     const realTarget = fs.realpathSync(candidate);
-    if (!isInside(config.root, realTarget)) throw new Error("Access denied: symlink escapes the selected root.");
+    if (!inside(root, realTarget)) {
+      throw new Error("Access denied: path escapes the selected root.");
+    }
     return realTarget;
   }
+
   if (!allowMissing) throw new Error("Path does not exist.");
   return candidate;
 }
-function displayPath(target) {
-  const rel = path.relative(config.root, target);
-  return rel || ".";
+
+function relative(root, target) {
+  return path.relative(root, target) || ".";
 }
-function walk(dir, callback, state) {
-  if (state.count >= state.limit) return;
+
+function walk(root, start, state) {
+  if (state.visited >= state.maxVisited) return;
+
   let entries;
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+  try {
+    entries = fs.readdirSync(start, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
   for (const entry of entries) {
-    if (state.count >= state.limit) break;
-    const full = path.join(dir, entry.name);
+    if (state.visited >= state.maxVisited) break;
+
+    const full = path.join(start, entry.name);
     if (entry.isSymbolicLink()) continue;
-    callback(full, entry);
-    state.count++;
-    if (entry.isDirectory()) walk(full, callback, state);
+
+    state.visited++;
+
+    if (entry.name.toLowerCase().includes(state.query)) {
+      state.matches.push({
+        path: relative(root, full),
+        type: entry.isDirectory() ? "directory" : "file"
+      });
+    }
+
+    if (entry.isDirectory()) walk(root, full, state);
   }
 }
-function handle(operation, args) {
-  const p = (v, missing = false) => safePath(v, missing);
+
+function execute(root, operation, args = {}) {
+  log("ROOT ENFORCED", root);
+
   switch (operation) {
     case "list": {
-      const dir = p(args.path || ".");
+      const dir = safePath(root, args.path || ".");
       if (!fs.statSync(dir).isDirectory()) throw new Error("Not a directory.");
-      const entries = fs.readdirSync(dir, { withFileTypes: true }).map(e => {
-        const full = path.join(dir, e.name);
+
+      const entries = fs.readdirSync(dir, { withFileTypes: true }).map(entry => {
+        const full = path.join(dir, entry.name);
         const st = fs.lstatSync(full);
-        return { name: e.name, type: e.isDirectory() ? "directory" : e.isFile() ? "file" : e.isSymbolicLink() ? "symlink" : "other", size: st.size, modified: st.mtime.toISOString() };
+        return {
+          name: entry.name,
+          type: entry.isSymbolicLink() ? "symlink" :
+            entry.isDirectory() ? "directory" :
+            entry.isFile() ? "file" : "other",
+          size: st.size,
+          modified: st.mtime.toISOString()
+        };
       });
-      out("LIST", `${displayPath(dir)} · ${entries.length} entries`);
-      return { path: displayPath(dir), entries };
+
+      return { path: relative(root, dir), entries };
     }
+
     case "read": {
-      const file = p(args.path);
+      const file = safePath(root, args.path);
       if (!fs.statSync(file).isFile()) throw new Error("Not a regular file.");
-      const max = Math.min(Number(args.max_bytes) || 200000, 1000000);
-      const st = fs.statSync(file);
-      if (st.size > max) throw new Error(`File is ${st.size} bytes; limit is ${max} bytes.`);
-      const content = fs.readFileSync(file);
-      if (content.includes(0)) throw new Error("Binary file detected. Text reading is not supported for this file.");
-      out("READ", `${displayPath(file)} · ${st.size} bytes`);
-      return { path: displayPath(file), size: st.size, content: content.toString("utf8") };
+
+      const max = Math.min(Math.max(Number(args.max_bytes) || 200000, 1), 1000000);
+      const data = fs.readFileSync(file);
+
+      if (data.length > max) {
+        throw new Error("File exceeds the read limit of " + max + " bytes.");
+      }
+      if (data.includes(0)) throw new Error("Binary file detected; text reading is not supported.");
+
+      return {
+        path: relative(root, file),
+        size: data.length,
+        content: data.toString("utf8")
+      };
     }
+
     case "write": {
-      const file = p(args.path, true);
-      const parent = fs.realpathSync(path.dirname(file));
-      if (!isInside(config.root, parent)) throw new Error("Parent directory escapes the selected root.");
-      if (fs.existsSync(file) && !fs.statSync(file).isFile()) throw new Error("Target is not a regular file.");
-      fs.writeFileSync(file, String(args.content ?? ""), { encoding: "utf8", mode: 0o600 });
-      out("WRITE", `${displayPath(file)} · ${Buffer.byteLength(String(args.content ?? ""))} bytes`);
-      return { written: true, path: displayPath(file), size: fs.statSync(file).size };
+      const file = safePath(root, args.path, true);
+      const parentPath = path.dirname(file);
+
+      fs.mkdirSync(parentPath, { recursive: true });
+
+      const realParent = fs.realpathSync(parentPath);
+      if (!inside(root, realParent)) {
+        throw new Error("Parent directory escapes the selected root.");
+      }
+
+      if (fs.existsSync(file)) {
+        const st = fs.lstatSync(file);
+        if (st.isSymbolicLink() || !st.isFile()) {
+          throw new Error("Target must be a regular non-symlink file.");
+        }
+      }
+
+      const content = String(args.content ?? "");
+      const temporary = path.join(parentPath, ".aimcp-" + crypto.randomBytes(8).toString("hex") + ".tmp");
+
+      try {
+        fs.writeFileSync(temporary, content, { encoding: "utf8", mode: 0o600, flag: "wx" });
+        fs.renameSync(temporary, file);
+      } catch (error) {
+        try { fs.rmSync(temporary, { force: true }); } catch {}
+        throw error;
+      }
+
+      return {
+        written: true,
+        path: relative(root, file),
+        size: Buffer.byteLength(content)
+      };
     }
+
     case "mkdir": {
-      const dir = p(args.path, true);
+      const dir = safePath(root, args.path, true);
       fs.mkdirSync(dir, { recursive: true });
-      out("MKDIR", displayPath(dir));
-      return { created: true, path: displayPath(dir) };
+
+      const realDir = fs.realpathSync(dir);
+      if (!inside(root, realDir)) throw new Error("Folder escapes the selected root.");
+
+      return { created: true, path: relative(root, realDir) };
     }
+
     case "delete": {
-      const target = p(args.path);
+      const target = safePath(root, args.path);
+      if (target === root) throw new Error("Cannot delete the selected root.");
+
       const st = fs.lstatSync(target);
+      if (st.isSymbolicLink()) throw new Error("Deleting symlinks is blocked.");
+
       if (st.isDirectory()) {
-        if (fs.readdirSync(target).length) throw new Error("Folder is not empty. Delete its contents first.");
+        if (fs.readdirSync(target).length) {
+          throw new Error("Folder is not empty. Delete its contents first.");
+        }
         fs.rmdirSync(target);
-      } else fs.unlinkSync(target);
-      out("DELETE", displayPath(target));
-      return { deleted: true, path: displayPath(target) };
+      } else {
+        fs.unlinkSync(target);
+      }
+
+      return { deleted: true, path: relative(root, target) };
     }
+
     case "move": {
-      const from = p(args.from);
-      const to = p(args.to, true);
-      const parent = fs.realpathSync(path.dirname(to));
-      if (!isInside(config.root, parent)) throw new Error("Destination escapes the selected root.");
+      const from = safePath(root, args.from);
+      const to = safePath(root, args.to, true);
+      const parent = path.dirname(to);
+
+      if (!fs.existsSync(parent)) throw new Error("Destination folder does not exist.");
+      const realParent = fs.realpathSync(parent);
+      if (!inside(root, realParent)) throw new Error("Destination escapes the selected root.");
       if (fs.existsSync(to)) throw new Error("Destination already exists.");
+
       fs.renameSync(from, to);
-      out("MOVE", `${displayPath(from)} -> ${displayPath(to)}`);
-      return { moved: true, from: args.from, to: args.to };
+      return {
+        moved: true,
+        from: relative(root, from),
+        to: relative(root, to)
+      };
     }
+
     case "search": {
-      const base = p(args.path || ".");
+      const base = safePath(root, args.path || ".");
       if (!fs.statSync(base).isDirectory()) throw new Error("Search path is not a directory.");
-      const query = String(args.query || "").toLowerCase();
+
+      const state = {
+        query: String(args.query || "").toLowerCase(),
+        matches: [],
+        visited: 0,
+        maxVisited: 10000
+      };
+
+      walk(root, base, state);
+
       const limit = Math.min(Math.max(Number(args.limit) || 100, 1), 500);
-      const matches = [];
-      walk(base, (full, entry) => { if (entry.name.toLowerCase().includes(query)) matches.push({ path: displayPath(full), type: entry.isDirectory() ? "directory" : "file" }); }, { count: 0, limit: 10000 });
-      out("SEARCH", `"${query}" in ${displayPath(base)} · ${matches.length} matches`);
-      return { matches: matches.slice(0, limit), truncated: matches.length > limit };
+      return {
+        matches: state.matches.slice(0, limit),
+        visited: state.visited,
+        truncated: state.matches.length > limit || state.visited >= state.maxVisited
+      };
     }
+
     case "stat": {
-      const target = p(args.path);
+      const target = safePath(root, args.path);
       const st = fs.statSync(target);
-      out("STAT", displayPath(target));
-      return { path: displayPath(target), type: st.isDirectory() ? "directory" : st.isFile() ? "file" : "other", size: st.size, modified: st.mtime.toISOString(), created: st.birthtime.toISOString(), permissions: (st.mode & 0o777).toString(8) };
+
+      return {
+        path: relative(root, target),
+        type: st.isDirectory() ? "directory" : st.isFile() ? "file" : "other",
+        size: st.size,
+        modified: st.mtime.toISOString(),
+        created: st.birthtime.toISOString(),
+        permissions: (st.mode & 0o777).toString(8)
+      };
     }
-    default: throw new Error("Unsupported operation.");
+
+    default:
+      throw new Error("Unsupported operation: " + operation);
   }
 }
-function sendResult(id, ok, result, error) {
-  if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ type: "result", id, ok, ...(ok ? { result } : { error }) }));
-}
-function connect() {
-  if (stopped) return;
-  out("CONNECT", config.server);
-  socket = new WebSocket(config.server.replace(/^http/, "ws").replace(/\/$/, "") + "/device");
-  socket.on("open", () => {
-    socket.send(JSON.stringify({ type: "register", code: config.code, device_name: os.hostname() + " (Termux)", root: config.root }));
-  });
-  socket.on("message", raw => {
-    let msg;
-    try { msg = JSON.parse(raw.toString()); } catch { return; }
-    if (msg.type === "registered") {
-      if (!msg.ok) { out("ERROR", msg.error || "Registration rejected."); socket.close(); return; }
-      paired = true;
-      out("ONLINE", "Waiting for ChatGPT to pair. Keep this terminal running.");
-      return;
+
+async function main() {
+  const root = await askRoot();
+  rl.close();
+
+  const code = randomCode();
+  const deviceId = crypto.randomBytes(24).toString("hex");
+  const completed = new Map();
+
+  let socket = null;
+  let reconnectTimer = null;
+  let heartbeatTimer = null;
+  let stopped = false;
+  let registered = false;
+  let pairedSessionId = null;
+  let reconnectDelay = 1500;
+
+  console.log("\n==========================================");
+  console.log("             AIMCP TERMUX CLIENT");
+  console.log("==========================================");
+  console.log("SERVER: " + SERVER_URL);
+  console.log("ROOT:   " + root);
+  console.log("CODE:   " + code);
+  console.log("==========================================");
+  console.log("Enter the code in ChatGPT to pair.");
+  console.log("The selected root is enforced on every operation.");
+  console.log("Keep this terminal open. CTRL+C stops AIMCP.\n");
+
+  function send(data) {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      socket.send(JSON.stringify(data));
+      return true;
     }
-    if (msg.type === "request") {
-      out("AI REQUEST", `${msg.operation} · ${JSON.stringify(msg.args || {})}`);
+    return false;
+  }
+
+  function remember(id, response) {
+    completed.set(id, response);
+    while (completed.size > 200) {
+      completed.delete(completed.keys().next().value);
+    }
+  }
+
+  function respond(id, ok, result, error) {
+    const response = {
+      type: "result",
+      id,
+      session_id: pairedSessionId,
+      ok,
+      ...(ok ? { result } : { error })
+    };
+
+    remember(id, response);
+    send(response);
+  }
+
+  function connect() {
+    if (stopped) return;
+
+    registered = false;
+    log("CONNECT", WS_URL);
+
+    socket = new WebSocket(WS_URL, {
+      handshakeTimeout: 15000,
+      perMessageDeflate: false,
+      maxPayload: 1024 * 1024
+    });
+
+    socket.on("open", () => {
+      reconnectDelay = 1500;
+      send({
+        type: "register",
+        code,
+        device_id: deviceId,
+        device_name: os.hostname() + " (Termux)",
+        root
+      });
+    });
+
+    socket.on("message", raw => {
+      let msg;
       try {
-        const result = handle(msg.operation, msg.args || {});
-        sendResult(msg.id, true, result);
-        out("DONE", msg.operation);
-      } catch (error) {
-        sendResult(msg.id, false, null, error.message);
-        out("DENIED/ERROR", error.message);
+        msg = JSON.parse(raw.toString());
+      } catch {
+        log("PROTOCOL ERROR", "Server sent invalid JSON.");
+        return;
       }
-    }
-    if (msg.type === "revoke") {
-      out("REVOKED", "The AI session was disconnected.");
-      process.exit(0);
-    }
-  });
-  socket.on("error", err => out("NETWORK", err.message));
-  socket.on("close", () => {
-    paired = false;
-    if (!stopped) {
-      out("RECONNECT", "Connection lost. Retrying in 5 seconds...");
+
+      if (msg.type === "registered") {
+        if (!msg.ok) {
+          log("REGISTRATION FAILED", msg.error || "Registration rejected.");
+          stopped = true;
+          try { socket.close(); } catch {}
+          process.exitCode = 1;
+          return;
+        }
+
+        registered = true;
+        log("ONLINE", msg.resumed ? "Connection restored; existing session resumed." : "Connected. Waiting for ChatGPT pairing.");
+        return;
+      }
+
+      if (msg.type === "paired") {
+        pairedSessionId = msg.session_id;
+        log("PAIRED", msg.resumed ? "Existing session restored." : "ChatGPT paired successfully.");
+        return;
+      }
+
+      if (msg.type === "pong") return;
+
+      if (msg.type === "revoke") {
+        if (!msg.session_id || msg.session_id === pairedSessionId) {
+          pairedSessionId = null;
+          log("REVOKED", "The remote session was disconnected.");
+        }
+        return;
+      }
+
+      if (msg.type === "request") {
+        const id = String(msg.id || "");
+        if (!id) return;
+
+        if (!pairedSessionId || msg.session_id !== pairedSessionId) {
+          respond(id, false, null, "No active matching AIMCP session.");
+          return;
+        }
+
+        if (completed.has(id)) {
+          send(completed.get(id));
+          log("REPLAY", "Returned cached result for " + id);
+          return;
+        }
+
+        log("AI REQUEST", msg.operation + " " + JSON.stringify(msg.args || {}));
+
+        try {
+          const result = execute(root, msg.operation, msg.args || {});
+          respond(id, true, result);
+          log("DONE", msg.operation);
+        } catch (error) {
+          respond(id, false, null, error.message);
+          log("DENIED/ERROR", error.message);
+        }
+      }
+    });
+
+    socket.on("pong", () => {
+      // The ws library automatically answers server ping frames.
+    });
+
+    socket.on("error", error => {
+      log("NETWORK", error.message);
+    });
+
+    socket.on("close", (codeValue, reason) => {
+      registered = false;
+
+      if (stopped) return;
+
+      log("RECONNECT", "Socket closed (" + codeValue + "). Retrying in " + Math.round(reconnectDelay / 1000) + "s.");
+
       clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(connect, 5000);
+      reconnectTimer = setTimeout(connect, reconnectDelay);
+      reconnectDelay = Math.min(Math.round(reconnectDelay * 1.7), 30000);
+    });
+  }
+
+  function shutdown() {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(reconnectTimer);
+    clearInterval(heartbeatTimer);
+    log("STOP", "Closing connection.");
+    if (socket) {
+      try { socket.close(1000, "Client stopped"); } catch {}
     }
-  });
+    setTimeout(() => process.exit(0), 250).unref();
+  }
+
+  heartbeatTimer = setInterval(() => {
+    if (socket && socket.readyState === WebSocket.OPEN) {
+      send({ type: "ping", at: Date.now() });
+    }
+  }, 20000);
+
+  process.on("SIGINT", shutdown);
+  process.on("SIGTERM", shutdown);
+
+  connect();
 }
-function shutdown() {
-  stopped = true;
-  clearTimeout(reconnectTimer);
-  out("STOP", "Disconnecting session.");
-  if (socket) socket.close();
-  setTimeout(() => process.exit(0), 300);
-}
-loadConfig();
-config.code = randomCode();
-console.log("\n========================================");
-console.log("          AI MCP · TERMUX SESSION");
-console.log("========================================");
-console.log(" ACCESS CODE: " + config.code);
-console.log(" SERVER:      " + config.server);
-console.log(" ROOT:        " + config.root);
-console.log("========================================");
-console.log("Give the 8-digit code to ChatGPT when it asks.");
-console.log("Keep this session running. Press CTRL+C to stop.\n");
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
-connect();
+
+main().catch(error => {
+  console.error("[AIMCP] Fatal error:", error.message);
+  process.exit(1);
+});
