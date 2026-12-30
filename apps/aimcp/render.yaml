@@ -2,6 +2,7 @@ services:
   - type: web
     name: aimcp-termux-bridge
     runtime: node
+    rootDir: apps/aimcp
     plan: free
     buildCommand: npm install
     startCommand: npm start
