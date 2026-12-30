@@ -133,20 +133,63 @@ wss.on("connection", ws => {
     log("DEVICE_OFFLINE", { device: device?.deviceName || "unregistered" });
   });
 });
-const mcp = new McpServer({ name: "aimcp-termux-bridge", version: "1.0.0" });
-registerMcpTools(mcp);
-let transport;
-app.all("/mcp", async (req, res) => {
+// Stateless Streamable HTTP: create a fresh MCP server + transport for each POST.
+// Reusing one transport across unrelated HTTP clients can break initialization and cause HTTP 500s.
+app.get("/mcp", (_req, res) => {
+  res.set("Allow", "POST");
+  res.status(405).json({
+    error: "This is an MCP endpoint, not a browser page. Connect an MCP client to this URL using Streamable HTTP POST."
+  });
+});
+app.delete("/mcp", (_req, res) => {
+  res.set("Allow", "POST");
+  res.status(405).json({ error: "This server uses stateless MCP requests; DELETE is not supported." });
+});
+app.post("/mcp", async (req, res) => {
+  const requestId = makeId();
+  const mcp = new McpServer({ name: "aimcp-termux-bridge", version: "1.0.1" });
+  const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+  let cleaned = false;
+  const cleanup = async () => {
+    if (cleaned) return;
+    cleaned = true;
+    try { await transport.close(); } catch {}
+    try { await mcp.close(); } catch {}
+  };
+  res.once("close", () => { void cleanup(); });
   try {
-    if (!transport) {
-      transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-      await mcp.connect(transport);
-    }
+    registerMcpTools(mcp);
+    await mcp.connect(transport);
+    log("MCP_REQUEST", { id: requestId, method: req.body?.method || "unknown" });
     await transport.handleRequest(req, res, req.body);
   } catch (error) {
-    log("MCP_ERROR", { message: error.message });
-    if (!res.headersSent) res.status(500).json({ error: "MCP request failed" });
+    log("MCP_ERROR", {
+      id: requestId,
+      message: error?.message || String(error),
+      stack: process.env.NODE_ENV === "development" ? error?.stack : undefined
+    });
+    if (!res.headersSent) {
+      res.status(500).json({
+        error: "MCP request failed",
+        message: error?.message || "Unknown server error",
+        request_id: requestId
+      });
+    } else if (!res.writableEnded) {
+      res.end();
+    }
+    await cleanup();
   }
 });
+
+app.use((error, _req, res, _next) => {
+  log("HTTP_ERROR", { message: error?.message || String(error) });
+  if (res.headersSent) return res.end();
+  res.status(error?.status || 400).json({ error: "Invalid HTTP request", message: error?.message || "Bad request" });
+});
+
 server.listen(PORT, "0.0.0.0", () => log("SERVER_LISTENING", { port: PORT }));
-process.on("SIGTERM", () => { log("SERVER_SHUTDOWN"); for (const s of sessions.values()) try { s.socket.close(); } catch {} server.close(() => process.exit(0)); });
+process.on("SIGTERM", () => {
+  log("SERVER_SHUTDOWN");
+  for (const s of sessions.values()) try { s.socket.close(); } catch {}
+  server.close(() => process.exit(0));
+});
