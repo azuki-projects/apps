@@ -369,7 +369,7 @@ wss.on("connection", ws => {
       device.socket = ws;
       device.deviceName = String(msg.device_name || "Termux device").slice(0, 80);
       device.root = String(msg.root || "~").slice(0, 500);
-      device.codeExpiresAt = device.pairedSessionId ? Number.MAX_SAFE_INTEGER : Date.now() + PAIR_CODE_TTL;
+      device.codeExpiresAt = Number.MAX_SAFE_INTEGER;
       devicesById.set(deviceId, device);
       devicesByCode.set(code, device);
       registered = true;
