@@ -1,0 +1,14 @@
+{
+  "name": "rustudio-render-mcp-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-hosted Render relay for RuStudio Android MCP Studio Bridge",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
